@@ -7,7 +7,7 @@ import java.util.List;
 
 public class Room {
 
-    private static final int MAX_PEER = 2;
+    private static final int MAX_PEER = 4;
 
     @Getter
     private final String id;
@@ -64,7 +64,7 @@ public class Room {
                 .toList();
     }
 
-    private boolean isFull() {
+    public boolean isFull() {
         return peers.size() >= MAX_PEER;
     }
 
