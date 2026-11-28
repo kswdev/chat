@@ -4,6 +4,10 @@ import net.study.videocall.application.port.in.EnterRoomUseCase;
 import net.study.videocall.application.port.in.QuitRoomUseCase;
 import net.study.videocall.application.port.out.PeerConnections;
 import net.study.videocall.domain.model.Peer;
+import net.study.videocall.domain.model.Room;
+import net.study.videocall.domain.model.Signal;
+import net.study.videocall.domain.model.SignalType;
+import net.study.videocall.util.JsonUtil;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +19,9 @@ import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -39,6 +46,9 @@ class SignalWebSocketHandlerTest {
 
     @Mock
     private PeerConnections peerConnections;
+
+    @Mock
+    private JsonUtil jsonUtil;
 
     private final SignalWebSocketHandler.Context context =
             new SignalWebSocketHandler.Context("room-1", Peer.create(1L, "peer"));
@@ -116,5 +126,39 @@ class SignalWebSocketHandlerTest {
         given(quitRoom.quit(any(), any())).willReturn(Mono.error(new IllegalArgumentException("방 참여자가 아닙니다.")));
 
         StepVerifier.create(handler.leave(context)).verifyComplete();
+    }
+
+    @DisplayName("입장 시 방에 이미 있던 참여자들이 PEER_JOINED 시그널로 새로 입장한 사람에게 알려준다.")
+    @Test
+    void when_join_room_with_existing_peer_then_notify_peer_joined() {
+        Peer existing = Peer.create(2L, "existing");
+        Room room = Room.create(context.roomId(), "room-name", existing);
+        room.join(context.peer());
+
+        Signal expected = new Signal(existing.getId(), SignalType.PEER_JOINED, null);
+        given(peerConnections.register(any(), any())).willReturn(Mono.empty());
+        given(enterRoom.enter(any(), any())).willReturn(Mono.just(room));
+        given(jsonUtil.toJson(eq(expected))).willReturn(Optional.of("peer-joined-json"));
+
+        List<String> received = new ArrayList<>();
+        StepVerifier.create(handler.join(context, received::add)).verifyComplete();
+
+        assertThat(received).containsExactly("peer-joined-json");
+    }
+
+    @DisplayName("퇴장 시 방에 남은 참여자에게 PEER_LEFT 시그널을 전송한다.")
+    @Test
+    void when_leave_room_with_remaining_peer_then_send_peer_left() {
+        Peer remaining = Peer.create(2L, "remaining");
+        Room room = Room.create(context.roomId(), "room-name", remaining);
+
+        given(peerConnections.remove(any())).willReturn(Mono.empty());
+        given(quitRoom.quit(any(), any())).willReturn(Mono.just(room));
+        given(peerConnections.send(any(), any())).willReturn(Mono.empty());
+
+        StepVerifier.create(handler.leave(context)).verifyComplete();
+
+        then(peerConnections).should()
+                .send(eq(remaining.getId()), eq(new Signal(context.peer().getId(), SignalType.PEER_LEFT, null)));
     }
 }

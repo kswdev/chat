@@ -75,6 +75,13 @@ class VideoCallSignalingIntegrationTest {
 
         assertThat(bothConnected.await(3, TimeUnit.SECONDS)).isTrue();
 
+        // then: bob은 입장 시 이미 방에 있던 alice를 PEER_JOINED 시그널로 먼저 받는다
+        String peerJoinedJson = bobReceived.poll(3, TimeUnit.SECONDS);
+        assertThat(peerJoinedJson).isNotNull();
+        JsonNode peerJoined = objectMapper.readTree(peerJoinedJson);
+        assertThat(peerJoined.get("senderId").asLong()).isEqualTo(1L);
+        assertThat(peerJoined.get("type").asText()).isEqualTo("PEER_JOINED");
+
         // when: alice가 OFFER를 보낸다
         send(aliceSessionRef.get(), "OFFER", 2L, Map.of("sdp", "v=0"));
 
@@ -88,6 +95,13 @@ class VideoCallSignalingIntegrationTest {
         // when: alice가 퇴장한다 (bob은 아직 방에 남아있음)
         aliceSessionRef.get().close().block(Duration.ofSeconds(2));
         aliceConnection.dispose();
+
+        // then: bob이 alice의 퇴장을 PEER_LEFT 시그널로 알림받는다
+        String peerLeftJson = bobReceived.poll(3, TimeUnit.SECONDS);
+        assertThat(peerLeftJson).isNotNull();
+        JsonNode peerLeft = objectMapper.readTree(peerLeftJson);
+        assertThat(peerLeft.get("senderId").asLong()).isEqualTo(1L);
+        assertThat(peerLeft.get("type").asText()).isEqualTo("PEER_LEFT");
 
         // then: 방에서 alice가 빠져 peerCount가 1로 줄어든다(bob만 남음, 방은 삭제되지 않음)
         assertRoomPeerCountEventually(roomId, 1);

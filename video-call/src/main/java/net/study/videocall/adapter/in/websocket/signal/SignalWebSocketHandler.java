@@ -7,6 +7,10 @@ import net.study.videocall.application.port.in.EnterRoomUseCase;
 import net.study.videocall.application.port.in.QuitRoomUseCase;
 import net.study.videocall.application.port.out.PeerConnections;
 import net.study.videocall.domain.model.Peer;
+import net.study.videocall.domain.model.Room;
+import net.study.videocall.domain.model.Signal;
+import net.study.videocall.domain.model.SignalType;
+import net.study.videocall.util.JsonUtil;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.socket.WebSocketHandler;
 import org.springframework.web.reactive.socket.WebSocketMessage;
@@ -28,6 +32,7 @@ public class SignalWebSocketHandler implements WebSocketHandler {
     private final EnterRoomUseCase enterRoom;
     private final QuitRoomUseCase quitRoom;
     private final PeerConnections peerConnections;
+    private final JsonUtil jsonUtil;
 
     @Override
     public Mono<Void> handle(WebSocketSession session) {
@@ -62,6 +67,7 @@ public class SignalWebSocketHandler implements WebSocketHandler {
     Mono<Void> join(Context context, Consumer<String> sink) {
         return peerConnections.register(context.peer().getId(), sink)
                 .then(enterRoom.enter(context.roomId(), context.peer())
+                        .doOnNext(room -> notifyExistingPeers(context.peer(), room, sink))
                         .onErrorResume(e -> peerConnections.remove(context.peer().getId())
                                 .then(Mono.error(e))
                         )
@@ -69,10 +75,22 @@ public class SignalWebSocketHandler implements WebSocketHandler {
                 .then();
     }
 
+    private void notifyExistingPeers(Peer self, Room room, Consumer<String> sink) {
+        room.otherThan(self).forEach(other ->
+                jsonUtil.toJson(new Signal(other.getId(), SignalType.PEER_JOINED, null)).ifPresent(sink));
+    }
+
     Mono<Void> leave(Context context) {
         return peerConnections.remove(context.peer().getId())
                 .then(quitRoom.quit(context.roomId(), context.peer()))
+                .flatMap(room -> notifyRemainingPeers(context.peer(), room))
                 .onErrorResume(e -> Mono.empty())
+                .then();
+    }
+
+    private Mono<Void> notifyRemainingPeers(Peer self, Room room) {
+        return Flux.fromIterable(room.otherThan(self))
+                .flatMap(peer -> peerConnections.send(peer.getId(), new Signal(self.getId(), SignalType.PEER_LEFT, null)))
                 .then();
     }
 
