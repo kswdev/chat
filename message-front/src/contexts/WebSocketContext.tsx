@@ -8,7 +8,7 @@ import React, {
 } from 'react';
 import type { InboundMessage, WsStatus, BaseRequest } from '../types';
 
-const WS_URL = 'ws://localhost:8080/ws/v1/message';
+const WS_URL = 'ws://192.168.0.5:8080/ws/v1/message';
 const KEEP_ALIVE_INTERVAL_MS = 60_000;
 
 type MessageHandler = (msg: InboundMessage) => void;

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useVideoCall } from '../../contexts/VideoCallContext';
 import Modal from '../shared/Modal';
 
-const MAX_PEER = 2;
+const MAX_PEER = 4;
 
 export default function RoomListView() {
   const { rooms, refreshRooms, createRoom, joinRoom, closeLobby } = useVideoCall();

@@ -9,7 +9,7 @@ import React, {
 import * as videoCallApi from '../api/videoCallApi';
 import type { RoomSummary, Signal, SignalCommand, SignalType } from '../types';
 
-const WS_BASE_URL = 'ws://localhost:8080/ws/v1/video-call';
+const WS_BASE_URL = 'ws://192.168.0.5:8080/ws/v1/video-call';
 const ICE_SERVERS: RTCConfiguration = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 };
@@ -18,8 +18,6 @@ type CallStatus = 'idle' | 'connecting' | 'connected' | 'error';
 
 interface ActiveCall {
   roomId: string;
-  /** 늦게 들어온 사람(참가자)이 offer를 보낸다 — 방 만든 사람은 대기한다 */
-  isInitiator: boolean;
 }
 
 interface VideoCallContextValue {
@@ -28,7 +26,8 @@ interface VideoCallContextValue {
   activeCall: ActiveCall | null;
   callStatus: CallStatus;
   localStream: MediaStream | null;
-  remoteStream: MediaStream | null;
+  /** peerId별 원격 스트림 — 참가자 수만큼 존재 */
+  remoteStreams: Record<number, MediaStream>;
   micEnabled: boolean;
   cameraEnabled: boolean;
   openLobby: () => void;
@@ -49,14 +48,16 @@ export function VideoCallProvider({ children }: { children: React.ReactNode }) {
   const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
   const [callStatus, setCallStatus] = useState<CallStatus>('idle');
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
-  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [remoteStreams, setRemoteStreams] = useState<Record<number, MediaStream>>({});
   const [micEnabled, setMicEnabled] = useState(true);
   const [cameraEnabled, setCameraEnabled] = useState(true);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const pcRef = useRef<RTCPeerConnection | null>(null);
-  const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
-  const remoteDescSetRef = useRef(false);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  /** peerId별 RTCPeerConnection — 참가자마다 별도 연결(풀메시) */
+  const peerConnectionsRef = useRef<Map<number, RTCPeerConnection>>(new Map());
+  const pendingCandidatesRef = useRef<Map<number, RTCIceCandidateInit[]>>(new Map());
+  const remoteDescSetRef = useRef<Map<number, boolean>>(new Map());
 
   const refreshRooms = useCallback(async () => {
     try {
@@ -74,109 +75,163 @@ export function VideoCallProvider({ children }: { children: React.ReactNode }) {
 
   const closeLobby = useCallback(() => setIsLobbyOpen(false), []);
 
-  const sendSignal = useCallback((type: SignalType, payload: unknown) => {
+  const sendSignal = useCallback((type: SignalType, payload: unknown, to?: number) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      const command: SignalCommand = { type, payload };
+      const command: SignalCommand = to === undefined ? { type, payload } : { type, to, payload };
       wsRef.current.send(JSON.stringify(command));
     }
   }, []);
 
-  const flushPendingCandidates = useCallback(async (pc: RTCPeerConnection) => {
-    const queued = pendingCandidatesRef.current;
-    pendingCandidatesRef.current = [];
-    for (const candidate of queued) {
-      await pc.addIceCandidate(candidate);
-    }
+  const removePeerConnection = useCallback((peerId: number) => {
+    peerConnectionsRef.current.get(peerId)?.close();
+    peerConnectionsRef.current.delete(peerId);
+    pendingCandidatesRef.current.delete(peerId);
+    remoteDescSetRef.current.delete(peerId);
+    setRemoteStreams((prev) => {
+      if (!(peerId in prev)) return prev;
+      const next = { ...prev };
+      delete next[peerId];
+      return next;
+    });
   }, []);
 
-  const handleSignal = useCallback(
-    async (pc: RTCPeerConnection, signal: Signal) => {
-      switch (signal.type) {
-        case 'OFFER': {
-          await pc.setRemoteDescription(
-            new RTCSessionDescription(signal.payload as RTCSessionDescriptionInit),
-          );
-          remoteDescSetRef.current = true;
-          await flushPendingCandidates(pc);
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          sendSignal('ANSWER', answer);
-          break;
-        }
-        case 'ANSWER': {
-          await pc.setRemoteDescription(
-            new RTCSessionDescription(signal.payload as RTCSessionDescriptionInit),
-          );
-          remoteDescSetRef.current = true;
-          await flushPendingCandidates(pc);
-          break;
-        }
-        case 'CANDIDATE': {
-          const candidate = signal.payload as RTCIceCandidateInit;
-          if (remoteDescSetRef.current) {
-            await pc.addIceCandidate(candidate);
-          } else {
-            pendingCandidatesRef.current.push(candidate);
-          }
-          break;
-        }
-        case 'MEDIA_STATE':
-          // 상대방 mute/카메라 상태 표시는 추후 확장
-          break;
-      }
-    },
-    [flushPendingCandidates, sendSignal],
-  );
-
-  const connectCall = useCallback(
-    async (roomId: string, isInitiator: boolean) => {
-      setCallStatus('connecting');
-      pendingCandidatesRef.current = [];
-      remoteDescSetRef.current = false;
-
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-      setLocalStream(stream);
+  const getOrCreatePeerConnection = useCallback(
+    (peerId: number) => {
+      const existing = peerConnectionsRef.current.get(peerId);
+      if (existing) return existing;
 
       const pc = new RTCPeerConnection(ICE_SERVERS);
-      pcRef.current = pc;
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      peerConnectionsRef.current.set(peerId, pc);
+      pendingCandidatesRef.current.set(peerId, []);
+      remoteDescSetRef.current.set(peerId, false);
+
+      localStreamRef.current
+        ?.getTracks()
+        .forEach((track) => pc.addTrack(track, localStreamRef.current!));
 
       const remote = new MediaStream();
-      setRemoteStream(remote);
+      setRemoteStreams((prev) => ({ ...prev, [peerId]: remote }));
       pc.ontrack = (event) => {
         event.streams[0]?.getTracks().forEach((track) => remote.addTrack(track));
       };
 
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          sendSignal('CANDIDATE', event.candidate.toJSON());
+          sendSignal('CANDIDATE', event.candidate.toJSON(), peerId);
         }
       };
 
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'connected') setCallStatus('connected');
-        if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-          setCallStatus('error');
+        if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) {
+          removePeerConnection(peerId);
         }
       };
+
+      return pc;
+    },
+    [sendSignal, removePeerConnection],
+  );
+
+  const flushPendingCandidates = useCallback(async (peerId: number, pc: RTCPeerConnection) => {
+    const queued = pendingCandidatesRef.current.get(peerId) ?? [];
+    pendingCandidatesRef.current.set(peerId, []);
+    for (const candidate of queued) {
+      await pc.addIceCandidate(candidate);
+    }
+  }, []);
+
+  const sendOfferTo = useCallback(
+    async (peerId: number) => {
+      const pc = getOrCreatePeerConnection(peerId);
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sendSignal('OFFER', offer, peerId);
+      } catch (e) {
+        console.error('[VideoCall] offer 생성 실패', e);
+      }
+    },
+    [getOrCreatePeerConnection, sendSignal],
+  );
+
+  const handleSignal = useCallback(
+    async (signal: Signal) => {
+      const peerId = signal.senderId;
+      switch (signal.type) {
+        case 'PEER_JOINED': {
+          // 방에 먼저 있던 참가자 — 내가 이 상대에게 offer를 보낸다
+          await sendOfferTo(peerId);
+          break;
+        }
+        case 'OFFER': {
+          const pc = getOrCreatePeerConnection(peerId);
+          await pc.setRemoteDescription(
+            new RTCSessionDescription(signal.payload as RTCSessionDescriptionInit),
+          );
+          remoteDescSetRef.current.set(peerId, true);
+          await flushPendingCandidates(peerId, pc);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          sendSignal('ANSWER', answer, peerId);
+          break;
+        }
+        case 'ANSWER': {
+          const pc = peerConnectionsRef.current.get(peerId);
+          if (!pc) break;
+          await pc.setRemoteDescription(
+            new RTCSessionDescription(signal.payload as RTCSessionDescriptionInit),
+          );
+          remoteDescSetRef.current.set(peerId, true);
+          await flushPendingCandidates(peerId, pc);
+          break;
+        }
+        case 'CANDIDATE': {
+          const pc = peerConnectionsRef.current.get(peerId);
+          if (!pc) break;
+          const candidate = signal.payload as RTCIceCandidateInit;
+          if (remoteDescSetRef.current.get(peerId)) {
+            await pc.addIceCandidate(candidate);
+          } else {
+            const queue = pendingCandidatesRef.current.get(peerId) ?? [];
+            queue.push(candidate);
+            pendingCandidatesRef.current.set(peerId, queue);
+          }
+          break;
+        }
+        case 'PEER_LEFT':
+          removePeerConnection(peerId);
+          break;
+        case 'MEDIA_STATE':
+          // 상대방 mute/카메라 상태 표시는 추후 확장
+          break;
+      }
+    },
+    [flushPendingCandidates, getOrCreatePeerConnection, removePeerConnection, sendOfferTo, sendSignal],
+  );
+
+  const connectCall = useCallback(
+    async (roomId: string) => {
+      setCallStatus('connecting');
+      peerConnectionsRef.current.forEach((pc) => pc.close());
+      peerConnectionsRef.current.clear();
+      pendingCandidatesRef.current.clear();
+      remoteDescSetRef.current.clear();
+      setRemoteStreams({});
+
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      localStreamRef.current = stream;
+      setLocalStream(stream);
 
       const token = sessionStorage.getItem('token') ?? '';
       const ws = new WebSocket(`${WS_BASE_URL}/${roomId}?token=${encodeURIComponent(token)}`);
       wsRef.current = ws;
 
-      ws.onopen = () => {
-        if (isInitiator) {
-          pc.createOffer()
-            .then((offer) => pc.setLocalDescription(offer).then(() => offer))
-            .then((offer) => sendSignal('OFFER', offer))
-            .catch((e) => console.error('[VideoCall] offer 생성 실패', e));
-        }
-      };
+      ws.onopen = () => setCallStatus('connected');
 
       ws.onmessage = (event: MessageEvent) => {
         try {
           const signal = JSON.parse(event.data as string) as Signal;
-          handleSignal(pc, signal);
+          handleSignal(signal);
         } catch (e) {
           console.error('[VideoCall] 시그널 파싱 실패', e);
         }
@@ -184,24 +239,24 @@ export function VideoCallProvider({ children }: { children: React.ReactNode }) {
 
       ws.onerror = () => setCallStatus('error');
     },
-    [handleSignal, sendSignal],
+    [handleSignal],
   );
 
   const createRoom = useCallback(
     async (name: string) => {
       const roomId = await videoCallApi.createRoom(name);
-      setActiveCall({ roomId, isInitiator: false });
+      setActiveCall({ roomId });
       setIsLobbyOpen(false);
-      await connectCall(roomId, false);
+      await connectCall(roomId);
     },
     [connectCall],
   );
 
   const joinRoom = useCallback(
     async (roomId: string) => {
-      setActiveCall({ roomId, isInitiator: true });
+      setActiveCall({ roomId });
       setIsLobbyOpen(false);
-      await connectCall(roomId, true);
+      await connectCall(roomId);
     },
     [connectCall],
   );
@@ -209,17 +264,20 @@ export function VideoCallProvider({ children }: { children: React.ReactNode }) {
   const leaveCall = useCallback(() => {
     wsRef.current?.close();
     wsRef.current = null;
-    pcRef.current?.close();
-    pcRef.current = null;
-    localStream?.getTracks().forEach((track) => track.stop());
+    peerConnectionsRef.current.forEach((pc) => pc.close());
+    peerConnectionsRef.current.clear();
+    pendingCandidatesRef.current.clear();
+    remoteDescSetRef.current.clear();
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    localStreamRef.current = null;
     setLocalStream(null);
-    setRemoteStream(null);
+    setRemoteStreams({});
     setActiveCall(null);
     setCallStatus('idle');
     setMicEnabled(true);
     setCameraEnabled(true);
     refreshRooms();
-  }, [localStream, refreshRooms]);
+  }, [refreshRooms]);
 
   const toggleMic = useCallback(() => {
     if (!localStream) return;
@@ -237,7 +295,7 @@ export function VideoCallProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     return () => {
       wsRef.current?.close();
-      pcRef.current?.close();
+      peerConnectionsRef.current.forEach((pc) => pc.close());
     };
   }, []);
 
@@ -249,7 +307,7 @@ export function VideoCallProvider({ children }: { children: React.ReactNode }) {
         activeCall,
         callStatus,
         localStream,
-        remoteStream,
+        remoteStreams,
         micEnabled,
         cameraEnabled,
         openLobby,
