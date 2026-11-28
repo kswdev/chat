@@ -76,7 +76,7 @@ class VideoCallSignalingIntegrationTest {
         assertThat(bothConnected.await(3, TimeUnit.SECONDS)).isTrue();
 
         // when: alice가 OFFER를 보낸다
-        send(aliceSessionRef.get(), "OFFER", Map.of("sdp", "v=0"));
+        send(aliceSessionRef.get(), "OFFER", 2L, Map.of("sdp", "v=0"));
 
         // then: bob이 senderId=alice.id, type=OFFER로 수신한다
         String received = bobReceived.poll(3, TimeUnit.SECONDS);
@@ -128,8 +128,8 @@ class VideoCallSignalingIntegrationTest {
         return wsClient.execute(uri, headers, handler::apply).subscribe();
     }
 
-    private void send(WebSocketSession session, String type, Object payload) throws Exception {
-        String json = objectMapper.writeValueAsString(Map.of("type", type, "payload", payload));
+    private void send(WebSocketSession session, String type, Long to, Object payload) throws Exception {
+        String json = objectMapper.writeValueAsString(Map.of("type", type, "to", to, "payload", payload));
         session.send(Mono.just(session.textMessage(json))).block(Duration.ofSeconds(2));
     }
 

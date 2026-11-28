@@ -4,6 +4,7 @@ import lombok.Getter;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 public class Room {
 
@@ -70,5 +71,11 @@ public class Room {
 
     public boolean isJoined(Peer peer) {
         return peers.contains(peer);
+    }
+
+    public Optional<Peer> getPeer(Long id) {
+        return peers.stream()
+                .filter(peer -> peer.getId().equals(id))
+                .findFirst();
     }
 }

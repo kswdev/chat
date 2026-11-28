@@ -5,10 +5,8 @@ import net.study.videocall.adapter.in.security.PeerIdentityResolver;
 import net.study.videocall.adapter.out.websocket.SignalOutbox;
 import net.study.videocall.application.port.in.EnterRoomUseCase;
 import net.study.videocall.application.port.in.QuitRoomUseCase;
-import net.study.videocall.application.port.in.RelaySignalUseCase;
 import net.study.videocall.application.port.out.PeerConnections;
 import net.study.videocall.domain.model.Peer;
-import net.study.videocall.util.JsonUtil;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.socket.WebSocketHandler;
 import org.springframework.web.reactive.socket.WebSocketMessage;
@@ -25,11 +23,10 @@ public class SignalWebSocketHandler implements WebSocketHandler {
 
     private static final String PATH_PREFIX = "/ws/v1/video-call/";
 
-    private final JsonUtil jsonUtil;
     private final PeerIdentityResolver peerIdentityResolver;
+    private final SignalMessageHandler messageHandler;
     private final EnterRoomUseCase enterRoom;
     private final QuitRoomUseCase quitRoom;
-    private final RelaySignalUseCase relaySignal;
     private final PeerConnections peerConnections;
 
     @Override
@@ -51,8 +48,7 @@ public class SignalWebSocketHandler implements WebSocketHandler {
 
         Mono<Void> input = session.receive()
                 .map(WebSocketMessage::getPayloadAsText)
-                .flatMap(text -> Mono.justOrEmpty(jsonUtil.fromJson(text, SignalCommand.class)))
-                .flatMap(command -> relaySignal.relay(context.roomId(), context.peer(), command.type(), command.payload()))
+                .flatMap(command -> messageHandler.handle(context, command, outbox::send))
                 .doFinally(signal -> {
                     outbox.close();
                     leave(context).subscribe();
