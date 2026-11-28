@@ -1,24 +1,37 @@
 import { useEffect, useRef } from 'react';
 import { useVideoCall } from '../../contexts/VideoCallContext';
 
+function RemoteVideoTile({ peerId, stream }: { peerId: number; stream: MediaStream }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream;
+    }
+  }, [stream]);
+
+  return (
+    <video
+      key={peerId}
+      ref={videoRef}
+      autoPlay
+      playsInline
+      className="max-w-full max-h-full rounded-lg bg-black"
+    />
+  );
+}
+
 export default function CallView() {
-  const { callStatus, localStream, remoteStream, micEnabled, cameraEnabled, leaveCall, toggleMic, toggleCamera } =
+  const { callStatus, localStream, remoteStreams, micEnabled, cameraEnabled, leaveCall, toggleMic, toggleCamera } =
     useVideoCall();
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = localStream;
     }
   }, [localStream]);
-
-  useEffect(() => {
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStream;
-    }
-  }, [remoteStream]);
 
   const statusLabel = {
     idle: '',
@@ -27,19 +40,27 @@ export default function CallView() {
     error: '연결 오류',
   }[callStatus];
 
+  const peers = Object.entries(remoteStreams).map(([peerId, stream]) => ({
+    peerId: Number(peerId),
+    stream,
+  }));
+
   return (
     <div className="fixed inset-0 z-40 bg-gray-950 flex flex-col">
       {/* 상태 표시 */}
       <div className="px-6 py-3 text-sm text-gray-400">{statusLabel}</div>
 
       {/* 비디오 영역 */}
-      <div className="flex-1 relative flex items-center justify-center bg-black">
-        <video
-          ref={remoteVideoRef}
-          autoPlay
-          playsInline
-          className="max-w-full max-h-full"
-        />
+      <div className="flex-1 relative flex flex-wrap items-center justify-center gap-3 bg-black p-3">
+        {peers.length === 0 ? (
+          <p className="text-gray-500 text-sm">다른 참가자를 기다리는 중...</p>
+        ) : (
+          peers.map(({ peerId, stream }) => (
+            <div key={peerId} className="flex-1 min-w-[240px] h-full flex items-center justify-center">
+              <RemoteVideoTile peerId={peerId} stream={stream} />
+            </div>
+          ))
+        )}
         <video
           ref={localVideoRef}
           autoPlay

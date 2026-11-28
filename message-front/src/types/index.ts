@@ -137,11 +137,13 @@ export interface RoomSummary {
   peerCount: number;
 }
 
-export type SignalType = 'OFFER' | 'ANSWER' | 'CANDIDATE' | 'MEDIA_STATE';
+export type SignalType = 'OFFER' | 'ANSWER' | 'CANDIDATE' | 'MEDIA_STATE' | 'PEER_JOINED' | 'PEER_LEFT';
 
 /** 클라이언트 → 서버 (video-call 시그널링 WS로 보내는 메시지) */
 export interface SignalCommand {
   type: SignalType;
+  /** 1:1(OFFER/ANSWER/CANDIDATE) 시그널에서만 사용 — 상대방 peerId */
+  to?: number;
   payload: unknown;
 }
 
