@@ -1,8 +1,6 @@
 package net.study.videocall.adapter.out.websocket;
 
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import net.study.videocall.domain.model.Signal;
 import net.study.videocall.domain.model.SignalType;
 import net.study.videocall.util.JsonUtil;
@@ -15,12 +13,11 @@ import reactor.test.StepVerifier;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 class InMemoryPeerConnectionsTest {
 
     private JsonUtil jsonUtil;
-    private ObjectMapper om = new ObjectMapper();
     private InMemoryPeerConnections connections;
 
     private static final Long ALICE = 1L;
@@ -39,10 +36,8 @@ class InMemoryPeerConnectionsTest {
     }
 
     private Signal offerFrom(Long senderId) {
-        ObjectNode payload = om.createObjectNode()
-                .put("type", "OFFER")
-                .put("sdp", "v=0");
-
+        String payload = """
+            {"type":"OFFER","sdp":"v=0"}""";
         return new Signal(senderId, SignalType.OFFER, payload);
     }
 

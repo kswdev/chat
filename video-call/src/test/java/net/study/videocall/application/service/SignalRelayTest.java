@@ -1,7 +1,6 @@
 package net.study.videocall.application.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import net.study.videocall.application.port.out.LoadRoom;
 import net.study.videocall.application.port.out.PeerConnections;
 import net.study.videocall.domain.model.Peer;
@@ -46,9 +45,7 @@ class SignalRelayTest {
         Peer last = Peer.create(2L, "last");
 
         SignalType signalType = SignalType.OFFER;
-        ObjectNode payload = om.createObjectNode()
-                .put("type", "OFFER")
-                .put("sdp", "v=0");
+        String payload = "{\"type\" : \"OFFER\" \"sdp\" : \"v=0\"}";
 
         Room room = Room.create(roomId, "test-room-name", creator);
         room.join(last);
@@ -79,9 +76,7 @@ class SignalRelayTest {
         Peer last = Peer.create(4L, "last");
 
         SignalType signalType = SignalType.OFFER;
-        ObjectNode payload = om.createObjectNode()
-                .put("type", "OFFER")
-                .put("sdp", "v=0");
+        String payload = "{\"type\" : \"OFFER\" \"sdp\" : \"v=0\"}";
 
         Room room = Room.create(roomId, "test-room-name", creator);
         room.join(second);
@@ -120,7 +115,7 @@ class SignalRelayTest {
         given(loadRoom.loadById(roomId)).willReturn(Mono.just(room));
 
         // when
-        Mono<Void> result = signalRelay.relay(roomId, sender, SignalType.OFFER, om.createObjectNode());
+        Mono<Void> result = signalRelay.relay(roomId, sender, SignalType.OFFER, "");
 
         // then
         StepVerifier.create(result).verifyComplete();
@@ -138,7 +133,7 @@ class SignalRelayTest {
         given(loadRoom.loadById(roomId)).willReturn(Mono.empty());
 
         // when
-        Mono<Void> result = signalRelay.relay(roomId, sender, SignalType.CANDIDATE, om.createObjectNode());
+        Mono<Void> result = signalRelay.relay(roomId, sender, SignalType.CANDIDATE, "");
 
         // then
         StepVerifier.create(result).verifyComplete();
