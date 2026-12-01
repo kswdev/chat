@@ -30,6 +30,7 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'io.projectreactor:reactor-test'
+    testImplementation 'com.auth0:java-jwt:4.6.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
