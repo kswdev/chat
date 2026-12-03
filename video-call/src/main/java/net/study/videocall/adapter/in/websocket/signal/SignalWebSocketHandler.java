@@ -4,8 +4,10 @@ import lombok.RequiredArgsConstructor;
 import net.study.videocall.adapter.in.security.PeerIdentityResolver;
 import net.study.videocall.adapter.out.websocket.SignalOutbox;
 import net.study.videocall.application.port.in.EnterRoomUseCase;
+import net.study.videocall.application.port.in.IssueMediaAccessUseCase;
 import net.study.videocall.application.port.in.QuitRoomUseCase;
 import net.study.videocall.application.port.out.PeerConnections;
+import net.study.videocall.domain.model.MediaAccess;
 import net.study.videocall.domain.model.Peer;
 import net.study.videocall.domain.model.Room;
 import net.study.videocall.domain.model.Signal;
@@ -28,9 +30,10 @@ public class SignalWebSocketHandler implements WebSocketHandler {
     private static final String PATH_PREFIX = "/ws/v1/video-call/";
 
     private final PeerIdentityResolver peerIdentityResolver;
-    private final SignalMessageHandler messageHandler;
+private final SignalMessageHandler messageHandler;
     private final EnterRoomUseCase enterRoom;
     private final QuitRoomUseCase quitRoom;
+    private final IssueMediaAccessUseCase issueMediaAccess;
     private final PeerConnections peerConnections;
     private final JsonUtil jsonUtil;
 
@@ -51,9 +54,10 @@ public class SignalWebSocketHandler implements WebSocketHandler {
 
         Flux<WebSocketMessage> output = outbox.outbound().map(session::textMessage);
 
+        // receive()/doFinally는 연결 종료 감지(퇴장 처리) 용도로 계속 필요 — 아래 한 줄만 deprecated: LiveKit 전환 후 클라이언트→서버 커스텀 시그널링 미사용
         Mono<Void> input = session.receive()
                 .map(WebSocketMessage::getPayloadAsText)
-                .flatMap(command -> messageHandler.handle(context, command, outbox::send))
+                // .flatMap(command -> messageHandler.handle(context, command, outbox::send))
                 .doFinally(signal -> {
                     outbox.close();
                     leave(context).subscribe();
@@ -68,6 +72,8 @@ public class SignalWebSocketHandler implements WebSocketHandler {
         return peerConnections.register(context.peer().getId(), sink)
                 .then(enterRoom.enter(context.roomId(), context.peer())
                         .doOnNext(room -> notifyExistingPeers(context.peer(), room, sink))
+                        .flatMap(room -> issueMediaAccess.issue(context.roomId(), context.peer()))
+                        .doOnNext(mediaAccess -> notifyMediaAccess(context.peer(), mediaAccess, sink))
                         .onErrorResume(e -> peerConnections.remove(context.peer().getId())
                                 .then(Mono.error(e))
                         )
@@ -92,6 +98,12 @@ public class SignalWebSocketHandler implements WebSocketHandler {
         return Flux.fromIterable(room.otherThan(self))
                 .flatMap(peer -> peerConnections.send(peer.getId(), new Signal(self.getId(), SignalType.PEER_LEFT, null)))
                 .then();
+    }
+
+    private void notifyMediaAccess(Peer self, MediaAccess mediaAccess, Consumer<String> sink) {
+        jsonUtil.toJson(mediaAccess)
+                .flatMap(payload -> jsonUtil.toJson(new Signal(self.getId(), SignalType.MEDIA_ACCESS, payload)))
+                .ifPresent(sink);
     }
 
     static String extractRoomId(URI uri) {

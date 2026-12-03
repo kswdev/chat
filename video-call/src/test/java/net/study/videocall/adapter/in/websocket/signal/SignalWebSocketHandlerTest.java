@@ -1,8 +1,10 @@
 package net.study.videocall.adapter.in.websocket.signal;
 
 import net.study.videocall.application.port.in.EnterRoomUseCase;
+import net.study.videocall.application.port.in.IssueMediaAccessUseCase;
 import net.study.videocall.application.port.in.QuitRoomUseCase;
 import net.study.videocall.application.port.out.PeerConnections;
+import net.study.videocall.domain.model.MediaAccess;
 import net.study.videocall.domain.model.Peer;
 import net.study.videocall.domain.model.Room;
 import net.study.videocall.domain.model.Signal;
@@ -43,6 +45,8 @@ class SignalWebSocketHandlerTest {
     @Mock
     private QuitRoomUseCase quitRoom;
 
+    @Mock
+    private IssueMediaAccessUseCase issueMediaAccess;
 
     @Mock
     private PeerConnections peerConnections;
@@ -106,6 +110,43 @@ class SignalWebSocketHandlerTest {
         then(peerConnections).should().remove(eq(context.peer().getId()));
     }
 
+    @DisplayName("media access 발급이 실패하면 등록한 connection을 제거하고 에러를 전파한다.")
+    @Test
+    void when_issue_media_access_fails_then_remove_registered_connection_and_propagate_error() {
+        Room room = Room.create(context.roomId(), "room-name", context.peer());
+        IllegalStateException livekitFailure = new IllegalStateException("livekit 토큰 발급 실패");
+        given(peerConnections.register(any(), any())).willReturn(Mono.empty());
+        given(enterRoom.enter(any(), any())).willReturn(Mono.just(room));
+        given(issueMediaAccess.issue(any(), any())).willReturn(Mono.error(livekitFailure));
+        given(peerConnections.remove(any())).willReturn(Mono.empty());
+
+        StepVerifier.create(handler.join(context, s -> {}))
+                .expectErrorMatches(e -> e == livekitFailure)
+                .verify();
+
+        then(peerConnections).should().remove(eq(context.peer().getId()));
+    }
+
+    @DisplayName("입장에 성공하면 자신에게 media access 시그널을 전송한다.")
+    @Test
+    void when_enter_succeeds_then_media_access_signal_is_sent_to_joining_peer() {
+        Room room = Room.create(context.roomId(), "room-name", context.peer());
+        MediaAccess mediaAccess = new MediaAccess("ws://localhost:7880", "jwt-token");
+        Signal expectedSignal = new Signal(context.peer().getId(), SignalType.MEDIA_ACCESS, "media-access-payload");
+
+        given(peerConnections.register(any(), any())).willReturn(Mono.empty());
+        given(enterRoom.enter(any(), any())).willReturn(Mono.just(room));
+        given(issueMediaAccess.issue(eq(context.roomId()), eq(context.peer()))).willReturn(Mono.just(mediaAccess));
+        given(jsonUtil.toJson(eq(mediaAccess))).willReturn(Optional.of("media-access-payload"));
+        given(jsonUtil.toJson(eq(expectedSignal))).willReturn(Optional.of("media-access-json"));
+
+        List<String> received = new ArrayList<>();
+        StepVerifier.create(handler.join(context, received::add)).verifyComplete();
+
+        assertThat(received).containsExactly("media-access-json");
+        then(issueMediaAccess).should().issue(eq(context.roomId()), eq(context.peer()));
+    }
+
     @DisplayName("정상적으로 connection을 제거하고 방에서 나간다.")
     @Test
     void when_leave_then_remove_connection_before_quit_room() {
@@ -135,15 +176,21 @@ class SignalWebSocketHandlerTest {
         Room room = Room.create(context.roomId(), "room-name", existing);
         room.join(context.peer());
 
-        Signal expected = new Signal(existing.getId(), SignalType.PEER_JOINED, null);
+        Signal expectedPeerJoined = new Signal(existing.getId(), SignalType.PEER_JOINED, null);
+        MediaAccess mediaAccess = new MediaAccess("ws://localhost:7880", "jwt-token");
+        Signal expectedMediaAccess = new Signal(context.peer().getId(), SignalType.MEDIA_ACCESS, "media-access-payload");
+
         given(peerConnections.register(any(), any())).willReturn(Mono.empty());
         given(enterRoom.enter(any(), any())).willReturn(Mono.just(room));
-        given(jsonUtil.toJson(eq(expected))).willReturn(Optional.of("peer-joined-json"));
+        given(jsonUtil.toJson(eq(expectedPeerJoined))).willReturn(Optional.of("peer-joined-json"));
+        given(issueMediaAccess.issue(any(), any())).willReturn(Mono.just(mediaAccess));
+        given(jsonUtil.toJson(eq(mediaAccess))).willReturn(Optional.of("media-access-payload"));
+        given(jsonUtil.toJson(eq(expectedMediaAccess))).willReturn(Optional.of("media-access-json"));
 
         List<String> received = new ArrayList<>();
         StepVerifier.create(handler.join(context, received::add)).verifyComplete();
 
-        assertThat(received).containsExactly("peer-joined-json");
+        assertThat(received).containsExactly("peer-joined-json", "media-access-json");
     }
 
     @DisplayName("퇴장 시 방에 남은 참여자에게 PEER_LEFT 시그널을 전송한다.")

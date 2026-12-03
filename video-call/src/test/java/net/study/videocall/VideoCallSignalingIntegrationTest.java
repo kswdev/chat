@@ -1,15 +1,18 @@
 package net.study.videocall;
 
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
+import com.auth0.jwt.interfaces.DecodedJWT;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.reactive.AutoConfigureWebTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.reactive.server.WebTestClient;
-import org.springframework.boot.test.autoconfigure.web.reactive.AutoConfigureWebTestClient;
 import org.springframework.web.reactive.socket.WebSocketMessage;
 import org.springframework.web.reactive.socket.WebSocketSession;
 import org.springframework.web.reactive.socket.client.ReactorNettyWebSocketClient;
@@ -82,15 +85,22 @@ class VideoCallSignalingIntegrationTest {
         assertThat(peerJoined.get("senderId").asLong()).isEqualTo(1L);
         assertThat(peerJoined.get("type").asText()).isEqualTo("PEER_JOINED");
 
-        // when: alice가 OFFER를 보낸다
-        send(aliceSessionRef.get(), "OFFER", 2L, Map.of("sdp", "v=0"));
+        // then: bob은 입장 성공 후 LiveKit MEDIA_ACCESS 시그널도 받는다
+        String mediaAccessJson = bobReceived.poll(3, TimeUnit.SECONDS);
+        assertThat(mediaAccessJson).isNotNull();
+        JsonNode mediaAccess = objectMapper.readTree(mediaAccessJson);
+        assertThat(mediaAccess.get("type").asText()).isEqualTo("MEDIA_ACCESS");
+        assertThat(mediaAccess.get("senderId").asLong()).isEqualTo(2L);
 
-        // then: bob이 senderId=alice.id, type=OFFER로 수신한다
-        String received = bobReceived.poll(3, TimeUnit.SECONDS);
-        assertThat(received).isNotNull();
-        JsonNode signal = objectMapper.readTree(received);
-        assertThat(signal.get("senderId").asLong()).isEqualTo(1L);
-        assertThat(signal.get("type").asText()).isEqualTo("OFFER");
+        JsonNode payload = mediaAccess.get("payload");
+        assertThat(payload.get("serverUrl").asText()).isEqualTo("ws://localhost:7880");
+        assertThat(payload.get("token").asText()).isNotBlank();
+
+        DecodedJWT decoded = JWT.require(Algorithm.HMAC256("secret")).build().verify(payload.get("token").asText());
+        assertThat(decoded.getIssuer()).isEqualTo("devkey");
+        assertThat(decoded.getSubject()).isEqualTo("2");
+        Map<String, Object> video = decoded.getClaim("video").asMap();
+        assertThat(video).containsEntry("room", roomId).containsEntry("roomJoin", true);
 
         // when: alice가 퇴장한다 (bob은 아직 방에 남아있음)
         aliceSessionRef.get().close().block(Duration.ofSeconds(2));
