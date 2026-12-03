@@ -31,7 +31,7 @@ class LiveKitAccessIssuerTest {
     @DisplayName("설정한 LiveKit 주소를 돌려준다.")
     @Test
     void when_issue_then_returns_configured_server_url() {
-        MediaAccess access = issuer.issue(ROOM_ID, peer);
+        MediaAccess access = issue(ROOM_ID, peer);
 
         assertThat(access.serverUrl()).isEqualTo(URL);
     }
@@ -39,7 +39,7 @@ class LiveKitAccessIssuerTest {
     @DisplayName("토큰은 비밀 키로 서명되어 있다.")
     @Test
     void when_issue_then_token_is_signed_with_api_secret() {
-        String token = issuer.issue(ROOM_ID, peer).token();
+        String token = issue(ROOM_ID, peer).token();
 
         assertThat(verify(token, API_SECRET).getIssuer()).isEqualTo(API_KEY);
         assertThatThrownBy(() -> verify(token, "other-secret"))
@@ -49,7 +49,7 @@ class LiveKitAccessIssuerTest {
     @DisplayName("토큰의 참여자 id는 userId다.")
     @Test
     void when_issue_then_identity_is_user_id() {
-        DecodedJWT decoded = verify(issuer.issue(ROOM_ID, peer).token(), API_SECRET);
+        DecodedJWT decoded = verify(issue(ROOM_ID, peer).token(), API_SECRET);
 
         assertThat(decoded.getSubject()).isEqualTo("1");
     }
@@ -57,7 +57,7 @@ class LiveKitAccessIssuerTest {
     @DisplayName("토큰은 그 방에만 들어갈 수 있다.")
     @Test
     void when_issue_then_token_grants_join_only_to_room() {
-        DecodedJWT decoded = verify(issuer.issue(ROOM_ID, peer).token(), API_SECRET);
+        DecodedJWT decoded = verify(issue(ROOM_ID, peer).token(), API_SECRET);
 
         Map<String, Object> video = decoded.getClaim("video").asMap();
         assertThat(video)
@@ -70,10 +70,14 @@ class LiveKitAccessIssuerTest {
     void when_issue_then_token_expires_after_ttl() {
         Instant issuedAt = Instant.now();
 
-        DecodedJWT decoded = verify(issuer.issue(ROOM_ID, peer).token(), API_SECRET);
+        DecodedJWT decoded = verify(issue(ROOM_ID, peer).token(), API_SECRET);
 
         assertThat(decoded.getExpiresAt().toInstant())
                 .isCloseTo(issuedAt.plus(TTL), within(5, ChronoUnit.SECONDS));
+    }
+
+    private MediaAccess issue(String roomId, Peer peer) {
+        return issuer.issue(roomId, peer).block();
     }
 
     private DecodedJWT verify(String token, String secret) {

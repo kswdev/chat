@@ -8,6 +8,7 @@ import net.study.videocall.application.port.out.MediaAccessIssuer;
 import net.study.videocall.domain.model.MediaAccess;
 import net.study.videocall.domain.model.Peer;
 import org.springframework.stereotype.Component;
+import reactor.core.publisher.Mono;
 
 @Component
 @RequiredArgsConstructor
@@ -16,13 +17,15 @@ public class LiveKitAccessIssuer implements MediaAccessIssuer {
     private final LiveKitProperties properties;
 
     @Override
-    public MediaAccess issue(String roomId, Peer peer) {
-        AccessToken token = new AccessToken(properties.apiKey(), properties.apiSecret());
-        token.setIdentity(String.valueOf(peer.getId()));
-        token.setName(peer.getName());
-        token.addGrants(new RoomJoin(true), new RoomName(roomId));
-        token.setTtl(properties.tokenTtl().toMillis());
+    public Mono<MediaAccess> issue(String roomId, Peer peer) {
+        return Mono.fromCallable(() -> {
+            AccessToken token = new AccessToken(properties.apiKey(), properties.apiSecret());
+            token.setIdentity(String.valueOf(peer.getId()));
+            token.setName(peer.getName());
+            token.addGrants(new RoomJoin(true), new RoomName(roomId));
+            token.setTtl(properties.tokenTtl().toMillis());
 
-        return new MediaAccess(properties.url(), token.toJwt());
+            return new MediaAccess(properties.url(), token.toJwt());
+        });
     }
 }
