@@ -11,6 +11,8 @@ import reactor.core.publisher.Mono;
 
 import java.util.function.Consumer;
 
+/** @deprecated codec이 만들어내는 모든 SignalCommand가 deprecated되어 클래스 전체가 제거 대상 */
+@Deprecated
 @Component
 @Slf4j
 @RequiredArgsConstructor

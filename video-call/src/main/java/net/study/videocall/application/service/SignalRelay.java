@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+/** @deprecated 클라이언트→서버 커스텀 시그널링 경로 전체(OFFER/ANSWER/CANDIDATE/MEDIA_STATE)가 LiveKit로 대체되어 제거 대상 */
+@Deprecated
 @Service
 @RequiredArgsConstructor
 public class SignalRelay implements RelaySignalUseCase {
@@ -18,6 +20,8 @@ public class SignalRelay implements RelaySignalUseCase {
     private final LoadRoom loadRoom;
     private final PeerConnections peerConnections;
 
+    /** @deprecated MEDIA_STATE 전용 broadcast 릴레이 경로. LiveKit SFU 전환 후 제거 대상 */
+    @Deprecated
     @Override
     public Mono<Void> relay(String roomId, Peer sender, SignalType type, String payload) {
         return loadRoom.loadById(roomId)
@@ -26,6 +30,8 @@ public class SignalRelay implements RelaySignalUseCase {
                 .then();
     }
 
+    /** @deprecated OFFER/ANSWER/CANDIDATE 전용 1:1 SDP 릴레이 경로. LiveKit SFU 전환 후 제거 대상 */
+    @Deprecated
     @Override
     public Mono<Void> relayTo(String roomId, Peer sender, Long to, SignalType type, String payload) {
         return loadRoom.loadById(roomId)

@@ -12,6 +12,8 @@ import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
 
+/** @deprecated 모든 wire type(OFFER/ANSWER/CANDIDATE/MEDIA_STATE)이 deprecated되어 클래스 전체가 제거 대상 */
+@Deprecated
 @Component
 @RequiredArgsConstructor
 public class codec {
@@ -79,9 +81,15 @@ public class codec {
     }
 
     private enum WireType {
+        // OFFER/ANSWER/CANDIDATE: LiveKit SFU 전환 후 클라이언트↔LiveKit 직접 협상으로 대체되어 제거 대상
+        @Deprecated
         OFFER      ("OFFER",       SignalType.OFFER,       "sdp",       true),
+        @Deprecated
         ANSWER     ("ANSWER",      SignalType.ANSWER,      "sdp",       true),
+        @Deprecated
         CANDIDATE  ("CANDIDATE",   SignalType.CANDIDATE,   "candidate", true),
+        // MEDIA_STATE: LiveKit이 트랙 mute/publish 변경을 자체 프로토콜로 네이티브 브로드캐스트
+        @Deprecated
         MEDIA_STATE("MEDIA-STATE", SignalType.MEDIA_STATE, "state",     false);
 
         final String name;            // JSON 의 "type" 값
