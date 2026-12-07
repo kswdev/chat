@@ -6,7 +6,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.study.messagecommon.constant.KeyPrefix;
 import net.study.messagesystem.constant.ResultType;
-import net.study.messagecommon.constant.UserConnectionStatus;
 import net.study.messagesystem.domain.channel.Channel;
 import net.study.messagesystem.domain.channel.ChannelEntry;
 import net.study.messagesystem.domain.channel.ChannelId;
@@ -24,6 +23,7 @@ import net.study.messagesystem.repository.channel.UserChannelRepository;
 import net.study.messagesystem.util.JsonUtil;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Optional;
@@ -38,9 +38,10 @@ public class ChannelService {
     private final CacheService cacheService;
     private final SessionService sessionService;
     private final MessageShardService messageShardService;
-    private final UserConnectionService userConnectionService;
+    private final SocialConnectionClient socialConnectionClient;
     private final UserChannelRepository userChannelRepository;
     private final ChannelRepository channelRepository;
+    private final TransactionTemplate transactionTemplate;
 
     @Transactional(readOnly = true)
     public Optional<Channel> getChannel(InviteCode inviteCode) {
@@ -153,6 +154,7 @@ public class ChannelService {
                         userChannelRepository.deleteByUserIdAndChannelId(userId.id(), channelId.id());
                         cacheService.delete(cacheService.buildKey(KeyPrefix.CHANNEL, entity.getInviteCode()));
                         cacheService.delete(cacheService.buildKey(KeyPrefix.CHANNELS, userId.id().toString()));
+                        cacheService.delete(cacheService.buildKey(KeyPrefix.JOINED_CHANNEL, channelId.id().toString(), userId.id().toString()));
                     }, () -> {
                         throw new EntityNotFoundException("Channel does not exists. channelId: " + channelId);
                     });
@@ -161,6 +163,7 @@ public class ChannelService {
         } catch (IllegalArgumentException e) {
             log.error("Quit channel on error. channelId: {}, cause: {}", channelId.id(), e.getMessage());
             userChannelRepository.deleteByUserIdAndChannelId(userId.id(), channelId.id());
+            cacheService.delete(cacheService.buildKey(KeyPrefix.JOINED_CHANNEL, channelId.id().toString(), userId.id().toString()));
             return ResultType.SUCCESS;
         }
     }
@@ -195,7 +198,6 @@ public class ChannelService {
         }
     }
 
-    @Transactional
     public Pair<Optional<Channel>, ResultType> create(UserId senderUserId, List<UserId> participantUserIds, String title) {
         return validateCreateRequest(title)
                 .map(validationResult -> validateUserConnections(senderUserId, participantUserIds))
@@ -227,7 +229,7 @@ public class ChannelService {
     }
 
     private Pair<Optional<ResultType>, ResultType> validateUserConnections(UserId senderUserId, List<UserId> participantUserIds) {
-        boolean allAccepted = userConnectionService.countConnectionStatus(senderUserId, participantUserIds, UserConnectionStatus.ACCEPTED)
+        boolean allAccepted = socialConnectionClient.countAcceptedConnections(senderUserId, participantUserIds)
                 == participantUserIds.size();
 
         if (!allAccepted) {
@@ -240,14 +242,15 @@ public class ChannelService {
 
     private Pair<Optional<Channel>, ResultType> executeChannelCreation(UserId senderUserId, List<UserId> participantUserIds, String title) {
         try {
-            int headCount = participantUserIds.size() + 1;
-            ChannelEntity channelEntity = channelRepository.save(ChannelEntity.create(title, headCount));
+            return transactionTemplate.execute(status -> {
+                int headCount = participantUserIds.size() + 1;
+                ChannelEntity channelEntity = channelRepository.save(ChannelEntity.create(title, headCount));
 
-            createUserChannelEntries(senderUserId, participantUserIds, channelEntity.getChannelId());
+                createUserChannelEntries(senderUserId, participantUserIds, channelEntity.getChannelId());
 
-            Channel channel = new Channel(new ChannelId(channelEntity.getChannelId()), title, headCount);
-            return Pair.of(Optional.of(channel), ResultType.SUCCESS);
-
+                Channel channel = new Channel(new ChannelId(channelEntity.getChannelId()), title, headCount);
+                return Pair.of(Optional.of(channel), ResultType.SUCCESS);
+            });
         } catch (IllegalArgumentException iae) {
             log.warn("Over limit of channel. participantIds count={}, title={}", participantUserIds.size(), title);
             return Pair.of(Optional.empty(), ResultType.OVER_LIMIT);

@@ -4,6 +4,8 @@
 .gradle/
 gradle/
 build/
+out/
+generated/
 settings.gradle
 gradlew
 gradlew.bat
@@ -23,3 +25,12 @@ data/
 # npm
 node_modules/
 /message-front/package-lock.json
+
+# macOS
+.DS_Store
+
+# local-only working docs
+/MESSAGE_SYSTEM_MSA_PLAN.md
+/message-social/PHASE2_PROGRESS.md
+/ANTIPATTERN_ANALYSIS.md
+/SESSION_WORK_LOG.md

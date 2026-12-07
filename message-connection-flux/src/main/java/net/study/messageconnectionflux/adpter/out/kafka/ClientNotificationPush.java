@@ -12,6 +12,7 @@ import net.study.messageconnectionflux.application.port.out.ClientNotificationSe
 import net.study.messageconnectionflux.domain.user.UserId;
 import net.study.messageconnectionflux.util.JsonUtil;
 import org.springframework.stereotype.Service;
+import reactor.core.publisher.Mono;
 
 import java.util.HashMap;
 
@@ -30,12 +31,7 @@ public class ClientNotificationPush implements ClientNotificationService {
     private void init() {
         pushMessageTypes.put(MessageType.NOTIFY_JOIN, JoinNotificationRecord.class);
         pushMessageTypes.put(MessageType.NOTIFY_ACCEPT, AcceptNotificationRecord.class);
-        pushMessageTypes.put(MessageType.ACCEPT_RESPONSE, AcceptResponseRecord.class);
         pushMessageTypes.put(MessageType.ASK_INVITE, InviteNotificationRecord.class);
-        pushMessageTypes.put(MessageType.DISCONNECT_RESPONSE, DisconnectResponseRecord.class);
-        pushMessageTypes.put(MessageType.REJECT_RESPONSE, RejectResponseRecord.class);
-        pushMessageTypes.put(MessageType.CREATE_RESPONSE, CreateResponseRecord.class);
-        pushMessageTypes.put(MessageType.QUIT_RESPONSE, QuitResponseRecord.class);
     }
 
     @Override
@@ -71,7 +67,10 @@ public class ClientNotificationPush implements ClientNotificationService {
     public void pushMessage(RecordInterface recordInterface) {
         String messageType = recordInterface.type();
         if (pushMessageTypes.containsKey(messageType)) {
-            kafkaProducer.sendPushNotification(recordInterface);
+            kafkaProducer.sendPushNotification(recordInterface)
+                    .doOnError(e -> log.error("Failed to send push notification. type: {}, cause: {}", messageType, e.getMessage()))
+                    .onErrorResume(e -> Mono.empty())
+                    .subscribe();
         } else {
             log.error("Invalid push message type: {}", messageType);
         }

@@ -16,6 +16,7 @@ export interface ChatMessage {
 }
 
 export interface Connection {
+  userId: number;
   username: string;
   status: 'ACCEPTED' | 'PENDING' | 'NONE' | 'REJECTED' | 'DISCONNECTED';
 }
@@ -63,69 +64,6 @@ export interface FetchMessagesRequest extends BaseRequest {
   endMessageSeqId: number;
 }
 
-export interface CreateChannelRequest extends BaseRequest {
-  type: 'CREATE_REQUEST';
-  title: string;
-  participantUsernames: string[];
-}
-
-export interface EnterChannelRequest extends BaseRequest {
-  type: 'ENTER_REQUEST';
-  channelId: number;
-}
-
-export interface LeaveChannelRequest extends BaseRequest {
-  type: 'LEAVE_REQUEST';
-}
-
-export interface JoinChannelRequest extends BaseRequest {
-  type: 'JOIN_REQUEST';
-  inviteCode: string;
-}
-
-export interface QuitChannelRequest extends BaseRequest {
-  type: 'QUIT_REQUEST';
-  channelId: number;
-}
-
-export interface FetchChannelsRequest extends BaseRequest {
-  type: 'FETCH_CHANNELS_REQUEST';
-}
-
-export interface FetchChannelInviteCodeRequest extends BaseRequest {
-  type: 'FETCH_CHANNEL_INVITE_CODE_REQUEST';
-  channelId: number;
-}
-
-export interface InviteUserRequest extends BaseRequest {
-  type: 'INVITE_REQUEST';
-  inviteCode: string;
-}
-
-export interface AcceptUserRequest extends BaseRequest {
-  type: 'ACCEPT_REQUEST';
-  username: string;
-}
-
-export interface RejectUserRequest extends BaseRequest {
-  type: 'REJECT_REQUEST';
-  username: string;
-}
-
-export interface DisconnectUserRequest extends BaseRequest {
-  type: 'DISCONNECT_REQUEST';
-  username: string;
-}
-
-export interface FetchUserConnectionsRequest extends BaseRequest {
-  type: 'FETCH_USER_CONNECTIONS_REQUEST';
-  status: 'ACCEPTED' | 'PENDING';
-}
-
-export interface FetchUserInviteCodeRequest extends BaseRequest {
-  type: 'FETCH_USER_INVITE_CODE_REQUEST';
-}
-
 export interface KeepAliveRequest extends BaseRequest {
   type: 'KEEP_ALIVE';
 }
@@ -152,83 +90,10 @@ export interface MessageNotification extends BaseMessage {
   content: string;
 }
 
-export interface CreateResponse extends BaseMessage {
-  type: 'CREATE_RESPONSE';
-  channelId: number;
-  title: string;
-}
-
-export interface EnterResponse extends BaseMessage {
-  type: 'ENTER_RESPONSE';
-  channelId: number;
-  title: string;
-  lastReadMessageSeqId: number;
-  lastChannelMessageSeqId: number;
-}
-
-export interface LeaveResponse extends BaseMessage {
-  type: 'LEAVE_RESPONSE';
-}
-
-export interface JoinResponse extends BaseMessage {
-  type: 'JOIN_RESPONSE';
-  channelId: number;
-  title: string;
-}
-
-export interface QuitResponse extends BaseMessage {
-  type: 'QUIT_RESPONSE';
-  channelId: number;
-}
-
-export interface FetchChannelsResponse extends BaseMessage {
-  type: 'FETCH_CHANNELS_RESPONSE';
-  channels: Channel[];
-}
-
 export interface FetchMessagesResponse extends BaseMessage {
   type: 'FETCH_MESSAGES_RESPONSE';
   channelId: number;
   messages: ChatMessage[];
-}
-
-export interface FetchChannelInviteCodeResponse extends BaseMessage {
-  type: 'FETCH_CHANNEL_INVITE_CODE_RESPONSE';
-  channelId: number;
-  inviteCode: string;
-}
-
-export interface InviteResponse extends BaseMessage {
-  type: 'INVITE_RESPONSE';
-  inviteCode: string;
-  status: string;
-}
-
-export interface AcceptResponse extends BaseMessage {
-  type: 'ACCEPT_RESPONSE';
-  username: string;
-}
-
-export interface RejectResponse extends BaseMessage {
-  type: 'REJECT_RESPONSE';
-  username: string;
-  status: string;
-}
-
-export interface DisconnectResponse extends BaseMessage {
-  type: 'DISCONNECT_RESPONSE';
-  username: string;
-  status: string;
-}
-
-export interface FetchUserConnectionsResponse extends BaseMessage {
-  type: 'FETCH_USER_CONNECTIONS_RESPONSE';
-  connections: Connection[];
-}
-
-export interface FetchUserInviteCodeResponse extends BaseMessage {
-  type: 'FETCH_USER_INVITE_CODE_RESPONSE';
-  inviteCode: string;
 }
 
 export interface InviteNotification extends BaseMessage {
@@ -256,24 +121,38 @@ export interface ErrorResponse extends BaseMessage {
 export type InboundMessage =
   | WriteMessageAck
   | MessageNotification
-  | CreateResponse
-  | EnterResponse
-  | LeaveResponse
-  | JoinResponse
-  | QuitResponse
-  | FetchChannelsResponse
   | FetchMessagesResponse
-  | FetchChannelInviteCodeResponse
-  | InviteResponse
-  | AcceptResponse
-  | RejectResponse
-  | DisconnectResponse
-  | FetchUserConnectionsResponse
-  | FetchUserInviteCodeResponse
   | InviteNotification
   | AcceptNotification
   | JoinNotification
   | ErrorResponse;
+
+// ──────────────────────────────────────────────
+// Video Call
+// ──────────────────────────────────────────────
+
+export interface RoomSummary {
+  roomId: string;
+  name: string;
+  peerCount: number;
+}
+
+export type SignalType = 'OFFER' | 'ANSWER' | 'CANDIDATE' | 'MEDIA_STATE' | 'PEER_JOINED' | 'PEER_LEFT';
+
+/** 클라이언트 → 서버 (video-call 시그널링 WS로 보내는 메시지) */
+export interface SignalCommand {
+  type: SignalType;
+  /** 1:1(OFFER/ANSWER/CANDIDATE) 시그널에서만 사용 — 상대방 peerId */
+  to?: number;
+  payload: unknown;
+}
+
+/** 서버 → 클라이언트 (video-call 시그널링 WS로 받는 메시지) */
+export interface Signal {
+  senderId: number;
+  type: SignalType;
+  payload: unknown;
+}
 
 // ──────────────────────────────────────────────
 // UI State Types

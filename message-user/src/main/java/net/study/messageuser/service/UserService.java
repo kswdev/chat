@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 @Slf4j
 @Service
@@ -20,6 +21,48 @@ public class UserService {
     private final CacheService cacheService;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final long TTL = 3600;
+
+    @Transactional(readOnly = true)
+    public Optional<UserEntity> getByUsername(String username) {
+        String key = cacheService.buildKey(KeyPrefix.USER_ID, username);
+        return cacheService.get(key)
+                .map(Long::valueOf)
+                .flatMap(userRepository::findById)
+                .or(() -> userRepository.findByUsername(username)
+                        .map(user -> {
+                            cacheService.set(key, user.getUserId().toString(), TTL);
+                            return user;
+                        }));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UserEntity> getByInviteCode(String inviteCode) {
+        String key = cacheService.buildKey(KeyPrefix.INVITECODE_USER_ID, inviteCode);
+        return cacheService.get(key)
+                .map(Long::valueOf)
+                .flatMap(userRepository::findById)
+                .or(() -> userRepository.findByInviteCode(inviteCode)
+                        .map(user -> {
+                            cacheService.set(key, user.getUserId().toString(), TTL);
+                            return user;
+                        }));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UserEntity> getById(Long userId) {
+        return userRepository.findById(userId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserEntity> getByIds(List<Long> userIds) {
+        return userRepository.findAllById(userIds);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserEntity> getByUsernames(List<String> usernames) {
+        return userRepository.findByUsernameIn(usernames);
+    }
 
     @Transactional
     public UserId addUser(String username, String password) {
@@ -36,9 +79,7 @@ public class UserService {
         cacheService.delete(
                 List.of(
                         cacheService.buildKey(KeyPrefix.USER_ID, user.getUsername()),
-                        cacheService.buildKey(KeyPrefix.USERNAME, userId),
-                        cacheService.buildKey(KeyPrefix.USER, userId),
-                        cacheService.buildKey(KeyPrefix.USER_INVITECODE, userId)));
+                        cacheService.buildKey(KeyPrefix.INVITECODE_USER_ID, user.getInviteCode())));
 
         log.info("User unRegistered. UserId: {}, Username: {}", user.getUserId(), user.getUsername());
     }
